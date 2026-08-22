@@ -12,7 +12,7 @@
     <link rel="apple-touch-icon" href="https://res.cloudinary.com/kuiqhywf/image/upload/v1782980596/Untitled_design_eevo5x.jpg">
     <link rel="icon" type="image/jpeg" href="https://res.cloudinary.com/kuiqhywf/image/upload/v1782980596/Untitled_design_eevo5x.jpg">
 
-    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.tailwindcss.com/3.4.1"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
     
@@ -108,9 +108,37 @@
                             </div>
                             <div>
                                 <label class="text-[11px] font-bold text-slate-400 block mb-1">Precio Sugerido *</label>
-                                <input id="suggested-price" type="text" placeholder="Venta base ($)" class="w-full p-3 border border-slate-700 rounded-xl text-sm bg-slate-900 font-bold text-indigo-300 outline-none" oninput="formatMoneyLive(this)">
+                                <input id="suggested-price" type="text" placeholder="Venta base ($)" class="w-full p-3 border border-slate-700 rounded-xl text-sm bg-slate-900 font-bold text-indigo-300 outline-none" oninput="formatMoneyLive(this); calcularMargen()">
                             </div>
                         </div>
+                        <!-- CALCULADORA USD → COP -->
+                        <div class="bg-slate-900/60 border border-amber-700/30 rounded-xl p-3 space-y-2">
+                            <p class="text-[10px] uppercase font-bold text-amber-400 tracking-wider">💱 Calculadora USD → COP</p>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="text-[11px] font-bold text-slate-400 block mb-1">Precio en USD</label>
+                                    <input id="usd-price" type="number" step="0.01" placeholder="Ej: 21.99" class="w-full p-3 border border-slate-700 rounded-xl text-sm bg-slate-900 font-bold text-amber-400 outline-none" oninput="calcularCostoCOP()">
+                                </div>
+                                <div>
+                                    <label class="text-[11px] font-bold text-slate-400 block mb-1">TRM + 12% buffer</label>
+                                    <input id="trm-buffer" type="number" value="3433" placeholder="Ej: 3433" class="w-full p-3 border border-slate-700 rounded-xl text-sm bg-slate-900 font-bold text-slate-300 outline-none" oninput="calcularCostoCOP()">
+                                    <p id="trm-label" class="text-[10px] text-slate-500 mt-1 text-center">Cargando TRM...</p>
+                                </div>
+                            </div>
+                            <p id="calc-result" class="text-[11px] text-emerald-400 text-center hidden">✓ Costo piso calculado y aplicado</p>
+                        </div>
+                        <!-- PREVIEW MARGEN -->
+                        <div id="margin-preview" class="bg-slate-900/60 border border-slate-700/50 rounded-xl p-3 hidden">
+                            <div class="flex justify-between items-center">
+                                <p class="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Margen bruto estimado</p>
+                                <p id="margin-preview-value" class="text-sm font-black text-emerald-400"></p>
+                            </div>
+                            <div class="flex justify-between items-center mt-1">
+                                <p class="text-[10px] text-slate-500">Utilidad por unidad</p>
+                                <p id="margin-preview-cop" class="text-xs font-bold text-slate-300"></p>
+                            </div>
+                        </div>
+
                         <div>
                             <label class="text-[11px] font-bold text-slate-400 block mb-1">Link de Compra Original</label>
                             <input id="link" type="url" placeholder="https://amazon.com/..." class="w-full p-3 border border-slate-700 rounded-xl text-sm bg-slate-900 text-white outline-none">
@@ -194,6 +222,7 @@
                                     <th class="p-3 text-center bg-slate-950">S</th>
                                     <th class="p-3 text-right">Costo Unit.</th>
                                     <th class="p-3 text-right text-indigo-300">P. Sugerido</th>
+                                    <th class="p-3 text-center text-emerald-400">% Margen</th>
                                     <th class="p-3 text-center">Acciones</th>
                                 </tr>
                             </thead>
@@ -371,6 +400,58 @@
             }
         }
 
+        // ── TRM AUTOMÁTICO ─────────────────────────────────────────────
+        async function fetchTRM() {
+            const trmEl = document.getElementById('trm-buffer');
+            const trmLabel = document.getElementById('trm-label');
+            try {
+                const res = await fetch('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json');
+                const data = await res.json();
+                const usdCop = data.usd?.cop;
+                if (usdCop) {
+                    const buffer = Math.round(usdCop * 1.12);
+                    trmEl.value = buffer;
+                    if (trmLabel) trmLabel.textContent = `TRM hoy: $${Math.round(usdCop).toLocaleString('es-CO')} + 12% = $${buffer.toLocaleString('es-CO')}`;
+                }
+            } catch(e) {
+                if (trmLabel) trmLabel.textContent = 'TRM manual (sin conexión)';
+            }
+        }
+        fetchTRM();
+
+        // ── CALCULADORA USD → COP ──────────────────────────────────────
+        function calcularCostoCOP() {
+            const usd = parseFloat(document.getElementById('usd-price').value) || 0;
+            const trm = parseFloat(document.getElementById('trm-buffer').value) || 0;
+            if (usd > 0 && trm > 0) {
+                const cop = Math.round(usd * trm);
+                document.getElementById('cost').value = formatNumberToCOP(cop);
+                document.getElementById('calc-result').classList.remove('hidden');
+            }
+            calcularMargen();
+        }
+
+        function calcularMargen() {
+            const costRaw = document.getElementById('cost').value.replace(/\./g, '');
+            const priceRaw = document.getElementById('suggested-price').value.replace(/\./g, '');
+            const cost = parseInt(costRaw) || 0;
+            const price = parseInt(priceRaw) || 0;
+            const preview = document.getElementById('margin-preview');
+            if (cost > 0 && price > 0) {
+                const margin = ((price - cost) / price * 100).toFixed(1);
+                const profit = price - cost;
+                const valueEl = document.getElementById('margin-preview-value');
+                valueEl.textContent = margin + '%';
+                document.getElementById('margin-preview-cop').textContent = '$ ' + formatNumberToCOP(profit) + ' / unidad';
+                if (margin >= 40) valueEl.className = 'text-sm font-black text-emerald-400';
+                else if (margin >= 25) valueEl.className = 'text-sm font-black text-amber-400';
+                else valueEl.className = 'text-sm font-black text-red-400';
+                preview.classList.remove('hidden');
+            } else {
+                preview.classList.add('hidden');
+            }
+        }
+
         function updateFilterOptions() {
             const brandSelect = document.getElementById('filter-brand');
             const importSelect = document.getElementById('filter-import');
@@ -407,6 +488,7 @@
                     <td class="p-3 text-center font-black ${stockBadgeColor}">${stock}</td>
                     <td class="p-3 text-right text-slate-400 font-mono">$ ${formatNumberToCOP(p.cost)}</td>
                     <td class="p-3 text-right text-indigo-300 font-mono font-bold">$ ${formatNumberToCOP(p.suggestedPrice)}</td>
+                    ${(() => { const m = (p.cost > 0 && p.suggestedPrice > 0) ? ((p.suggestedPrice - p.cost) / p.suggestedPrice * 100).toFixed(1) : 0; const c = m >= 40 ? 'text-emerald-400' : m >= 25 ? 'text-amber-400' : 'text-red-400'; return `<td class="p-3 text-center font-black ${c}">${m}%</td>`; })()}
                     <td class="p-3 text-center">
                         <div class="flex items-center justify-center gap-2">
                             ${stock > 0 ? `<button onclick="openModal('${p.id}', '${p.brand}', '${p.product}', ${p.suggestedPrice}, ${p.cost})" class="bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 py-1.5 rounded-lg text-[11px] font-black transition-all shadow-md">VENDER</button>` : `<span class="text-[10px] font-bold text-red-500 bg-red-950/40 px-2 py-1 rounded">AGOTADO</span>`}
