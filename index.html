@@ -123,7 +123,7 @@
                         <div class="grid grid-cols-2 gap-3">
                             <div>
                                 <label class="text-[11px] font-bold text-slate-400 block mb-1">Costo Unitario *</label>
-                                <input id="cost" type="text" placeholder="Comprado a ($)" class="w-full p-3 border border-slate-700 rounded-xl text-sm bg-slate-900 font-bold text-white outline-none" oninput="formatMoneyLive(this)">
+                                <input id="cost" type="text" placeholder="Comprado a ($)" class="w-full p-3 border border-slate-700 rounded-xl text-sm bg-slate-900 font-bold text-white outline-none" oninput="formatMoneyLive(this); sugerirPrecio(parseInt(this.value.replace(/\./g,''))||0); calcularMargen()">
                             </div>
                             <div>
                                 <label class="text-[11px] font-bold text-slate-400 block mb-1">Precio Sugerido *</label>
@@ -145,6 +145,23 @@
                                 </div>
                             </div>
                             <p id="calc-result" class="text-[11px] text-emerald-400 text-center hidden">✓ Costo piso calculado y aplicado</p>
+                        </div>
+                        <!-- SUGERENCIA DE PRECIO POR RANGO -->
+                        <div id="price-suggest" class="bg-slate-900/60 border border-indigo-700/30 rounded-xl p-3 space-y-2 hidden">
+                            <p class="text-[10px] uppercase font-bold text-indigo-400 tracking-wider">📊 Sugerencia de precio</p>
+                            <div class="flex justify-between items-center">
+                                <p class="text-[11px] text-slate-400">Rango detectado</p>
+                                <p id="ps-range" class="text-[11px] font-bold text-slate-300"></p>
+                            </div>
+                            <div class="flex justify-between items-center">
+                                <p class="text-[11px] text-slate-400">Precio sugerido</p>
+                                <p id="ps-price" class="text-base font-black text-indigo-300"></p>
+                            </div>
+                            <div class="flex justify-between items-center">
+                                <p class="text-[11px] text-slate-400">Margen / utilidad</p>
+                                <p id="ps-margin" class="text-[11px] font-bold text-emerald-400"></p>
+                            </div>
+                            <button type="button" id="ps-use" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold py-2.5 rounded-lg transition-colors">Usar este precio →</button>
                         </div>
                         <!-- PREVIEW MARGEN -->
                         <div id="margin-preview" class="bg-slate-900/60 border border-slate-700/50 rounded-xl p-3 hidden">
@@ -446,8 +463,35 @@
                 const cop = Math.round(usd * trm);
                 document.getElementById('cost').value = formatNumberToCOP(cop);
                 document.getElementById('calc-result').classList.remove('hidden');
+                sugerirPrecio(cop);
             }
             calcularMargen();
+        }
+
+        // ── TABLA DE COSTEO POR RANGOS ──────────────────────────────
+        function getTier(cost) {
+            if (cost < 80000)   return { mult: 2.0,  label: '< $80k' };
+            if (cost < 200000)  return { mult: 1.85, label: '$80k–$200k' };
+            if (cost < 400000)  return { mult: 1.7,  label: '$200k–$400k' };
+            if (cost < 700000)  return { mult: 1.55, label: '$400k–$700k' };
+            return { mult: 1.4, label: '> $700k' };
+        }
+
+        function sugerirPrecio(cost) {
+            const box = document.getElementById('price-suggest');
+            if (!cost || cost <= 0) { box.classList.add('hidden'); return; }
+            const tier = getTier(cost);
+            const suggested = Math.round(cost * tier.mult / 500) * 500; // redondeo a $500
+            const margin = ((suggested - cost) / suggested * 100).toFixed(0);
+            const profit = suggested - cost;
+            document.getElementById('ps-range').textContent = tier.label + ' → ' + tier.mult + 'x';
+            document.getElementById('ps-price').textContent = '$ ' + formatNumberToCOP(suggested);
+            document.getElementById('ps-margin').textContent = margin + '% · $ ' + formatNumberToCOP(profit) + '/u';
+            document.getElementById('ps-use').onclick = () => {
+                document.getElementById('suggested-price').value = formatNumberToCOP(suggested);
+                calcularMargen();
+            };
+            box.classList.remove('hidden');
         }
 
         function calcularMargen() {
