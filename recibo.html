@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex,nofollow">
+<title>Comprobante de compra | Creashop</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+  body{margin:0;background:#000;color:#fff;font-family:Quicksand,system-ui,sans-serif;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+  .c{max-width:380px;width:100%;background:#111;border:1px solid #333;border-radius:20px;padding:28px;text-align:center}
+  h1{font-size:20px;margin:8px 0 4px;color:#EFAB13}
+  .n{color:#aaa;font-size:13px;margin-bottom:18px}
+  .r{display:flex;justify-content:space-between;font-size:14px;padding:8px 0;border-bottom:1px solid #222;text-align:left;gap:12px}
+  .r b{text-align:right}
+  button{margin-top:20px;width:100%;background:#EFAB13;color:#000;border:0;border-radius:12px;padding:14px;font-weight:800;font-size:15px;cursor:pointer}
+  button:disabled{opacity:.5}
+  .e{color:#f87171}
+</style>
+</head>
+<body>
+<div class="c" id="c"><p>Cargando comprobante…</p></div>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+import { crearPDF } from "./js/pdf.js";
+
+const app = initializeApp({ apiKey: "AIzaSyBCw5JSzi4BZoVv169ufv3dbXJA4muJ_Aw", authDomain: "creashop-manager.firebaseapp.com", projectId: "creashop-manager", appId: "1:471916455791:web:e21e1d9b53064aa5e56a9a" });
+const db = getFirestore(app);
+const cop = n => new Intl.NumberFormat('es-CO').format(n || 0);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const box = document.getElementById('c');
+
+(async () => {
+  const id = new URLSearchParams(location.search).get('r');
+  try {
+    if (!id) throw new Error('sin id');
+    const s = await getDoc(doc(db, 'recibos', id));
+    if (!s.exists()) throw new Error('no existe');
+    const r = s.data();
+    const fecha = r.fecha?.toDate ? r.fecha.toDate() : new Date(r.fecha);
+    box.innerHTML = `<div style="font-weight:900;font-size:22px;letter-spacing:.5px">CREASHOP</div>
+      <h1>Comprobante de compra</h1><div class="n">${esc(r.numero)}</div>
+      <div class="r"><span>Cliente</span><b>${esc(r.cliente)}</b></div>
+      <div class="r"><span>Producto</span><b>${esc(r.producto)}</b></div>
+      <div class="r"><span>Fecha</span><b>${fecha.toLocaleDateString('es-CO')}</b></div>
+      <div class="r"><span>Total pagado</span><b>$ ${cop(r.valor)} COP</b></div>
+      <button id="d">Descargar PDF</button>`;
+    document.getElementById('d').onclick = async (e) => {
+      e.target.disabled = true;
+      try {
+        const pdf = await crearPDF({ numero: r.numero, fecha, cliente: r.cliente, cedula: r.cedula, metodo: r.metodo, producto: r.producto, valor: r.valor });
+        pdf.save(`Comprobante-${r.numero}.pdf`);
+      } finally { e.target.disabled = false; }
+    };
+  } catch (e) {
+    box.innerHTML = '<p class="e">No encontramos este comprobante.</p><p style="font-size:13px;color:#aaa">Escríbenos por WhatsApp al 305 393 4048.</p>';
+  }
+})();
+</script>
+</body>
+</html>
