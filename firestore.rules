@@ -12,8 +12,8 @@ service cloud.firestore {
         ];
     }
 
-    // TEMPORAL: inventario-pro sigue legible hasta verificar la tienda nueva (lee "catalogo").
-    match /inventario-pro/{doc}   { allow read: if true; allow write: if equipo(); }
+    // inventario-pro (con costos) es privado; la tienda lee la copia pública "catalogo".
+    match /inventario-pro/{doc}   { allow read, write: if equipo(); }
     match /catalogo/{doc}         { allow read: if true; allow write: if equipo(); }
     match /recibos/{doc}          { allow get: if true; allow list, write: if equipo(); }
     match /contadores/{doc}       { allow read, write: if equipo(); }
