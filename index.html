@@ -665,7 +665,7 @@
                     <td class="p-3 text-center text-blue-400 font-bold bg-blue-950/10">${p.qty}</td>
                     <td class="p-3 text-center text-orange-400 font-bold bg-orange-950/10">${sold}</td>
                     <td class="p-3 text-center font-black ${stockBadgeColor}">${stock}</td>
-                    <td class="p-3 text-right text-slate-400 font-mono">${p.costoPendiente ? '—' : '$ ' + formatNumberToCOP(p.cost)}</td>
+                    <td class="p-3 text-right text-slate-400 font-mono">${p.costoPendiente ? '—' : (p.cost > 0 ? '$ ' + formatNumberToCOP(p.cost) : '<span class="text-[10px] text-slate-500">recibido</span>')}</td>
                     <td class="p-3 text-right text-indigo-300 font-mono font-bold">$ ${formatNumberToCOP(p.suggestedPrice)}</td>
                     <td class="p-3 text-center font-black ${mc}">${m === null ? '—' : m + '%'}</td>
                     <td class="p-3 text-center">
@@ -773,7 +773,7 @@
                 const key = 'sku_' + d.category;
                 const n = ((c.exists() ? c.data()[key] : 0) || 0) + 1;
                 sku = d.category + pad(n, 3);
-                const prod = { ...d, sku, sold: 0, archivado: false, publicadoEn: [], costoPendiente: !(d.cost > 0), timestamp: new Date() };
+                const prod = { ...d, sku, sold: 0, archivado: false, publicadoEn: [], costoPendiente: d.costoPendiente !== undefined ? d.costoPendiente : !(d.cost > 0), timestamp: new Date() };
                 tx.set(cRef, { [key]: n }, { merge: true });
                 tx.set(pRef, prod);
                 tx.set(doc(db, 'catalogo', pRef.id), catalogoDe(prod));
@@ -843,7 +843,7 @@
             rows.forEach((r, i) => {
                 const d = { category: col(r,'categoria').toUpperCase(), brand: col(r,'marca'), product: col(r,'producto'), condition: col(r,'condicion').toLowerCase() || 'nuevo',
                     importNo: col(r,'importacion'), link: col(r,'link'), imgUrl1: col(r,'img1'), imgUrl2: col(r,'img2'), imgUrl3: col(r,'img3'),
-                    qty: parseInt(col(r,'cantidad')), cost: parseInt(col(r,'costo_cop').replace(/\D/g,'')) || 0, suggestedPrice: parseInt(col(r,'precio_venta_cop').replace(/\D/g,'')) };
+                    qty: parseInt(col(r,'cantidad')), cost: parseInt(col(r,'costo_cop').replace(/\D/g,'')) || 0, costoPendiente: col(r,'costo_cop') === '', suggestedPrice: parseInt(col(r,'precio_venta_cop').replace(/\D/g,'')) };
                 const mal = [];
                 if (!['TR','MI','LU','OT'].includes(d.category)) mal.push('categoría');
                 if (!d.brand) mal.push('marca'); if (!d.product) mal.push('producto'); if (!d.importNo) mal.push('importación');
@@ -853,7 +853,7 @@
                 if (mal.length) errores.push(`Fila ${i+2} (${d.product || '?'}): ${mal.join(', ')}`); else items.push(d);
             });
             if (!items.length) { alert('No hay filas válidas para importar.\n\n' + errores.join('\n')); return; }
-            const sinCosto = items.filter(d => !(d.cost > 0)).length;
+            const sinCosto = items.filter(d => d.costoPendiente).length;
             if (!confirm(`Se importarán ${items.length} producto(s) (${items.reduce((a,d)=>a+d.qty,0)} unidades).` + (sinCosto ? `\n⚠ ${sinCosto} quedan con COSTO PENDIENTE.` : '') + (errores.length ? `\n\nSe omiten ${errores.length}:\n` + errores.join('\n') : '') + '\n\n¿Continuar?')) return;
             let ok = 0;
             for (const d of items) { try { await crearProducto(d); ok++; } catch (e) { console.error(e); } }
@@ -867,7 +867,7 @@
             document.getElementById('ed-brand').value = p.brand || ''; document.getElementById('ed-product').value = p.product || '';
             document.getElementById('ed-condition').value = p.condition || 'nuevo'; document.getElementById('ed-import').value = p.importNo || '';
             document.getElementById('ed-qty').value = p.qty; document.getElementById('ed-link').value = p.link || '';
-            document.getElementById('ed-cost').value = p.cost > 0 ? formatNumberToCOP(p.cost) : ''; document.getElementById('ed-price').value = formatNumberToCOP(p.suggestedPrice);
+            document.getElementById('ed-cost').value = p.costoPendiente ? '' : formatNumberToCOP(p.cost || 0); document.getElementById('ed-price').value = formatNumberToCOP(p.suggestedPrice);
             document.getElementById('ed-msg').classList.add('hidden');
             document.getElementById('edit-modal').classList.replace('hidden', 'flex');
         };
@@ -877,7 +877,7 @@
             const upd = { brand: document.getElementById('ed-brand').value.trim(), product: document.getElementById('ed-product').value.trim(), condition: document.getElementById('ed-condition').value,
                 importNo: document.getElementById('ed-import').value.trim(), link: document.getElementById('ed-link').value.trim(),
                 qty: parseInt(document.getElementById('ed-qty').value), cost: money('ed-cost') || 0, suggestedPrice: money('ed-price') };
-            upd.costoPendiente = !(upd.cost > 0);
+            upd.costoPendiente = document.getElementById('ed-cost').value.trim() === '';   // vacío = pendiente; 0 = recibido sin costo
             if (!upd.brand || !upd.product || !upd.importNo || isNaN(upd.qty) || !(upd.suggestedPrice > 0)) { msg.textContent = 'Revisa marca, producto, importación, cantidad y precio.'; msg.classList.remove('hidden'); return; }
             try {
                 await runTransaction(db, async (tx) => {
@@ -985,7 +985,7 @@
         function recalculateFinancials() {
             // Inversión = costo × cantidad de TODO lo ingresado (incluye archivados); los productos sin costo no suman.
             let totalInvestment = 0, pend = 0;
-            allProducts.forEach(p => { if (p.costoPendiente || !(p.cost > 0)) { if (!p.archivado) pend++; return; } totalInvestment += (p.cost * p.qty); });
+            allProducts.forEach(p => { if (p.costoPendiente) { if (!p.archivado) pend++; return; } totalInvestment += ((p.cost || 0) * p.qty); });
             document.getElementById('dash-pending').textContent = pend ? `⚠ ${pend} producto(s) sin costo, no incluidos` : '';
             const cash = window.dashboardCash || 0, bank = window.dashboardBank || 0, sales = window.dashboardSales || 0, balanceNeto = sales - totalInvestment;
             document.getElementById('dash-cash').innerText = `$ ${formatNumberToCOP(cash)}`;
