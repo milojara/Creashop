@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Solo los 3 correos del equipo, con login de Google verificado.
+    function equipo() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in [
+          'hccreativo@gmail.com',
+          'saritabolivarfoto@gmail.com',
+          'daniela.mariaca@gmail.com'
+        ];
+    }
+
+    match /inventario-pro/{doc}   { allow read, write: if equipo(); }
+    match /ventas-crm/{doc}       { allow read, write: if equipo(); }
+    match /devoluciones-crm/{doc} { allow read, write: if equipo(); }
+
+    // Todo lo demás, cerrado.
+    match /{document=**} { allow read, write: if false; }
+  }
+}

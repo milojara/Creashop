@@ -139,9 +139,19 @@
                                     <input id="usd-price" type="number" step="0.01" placeholder="Ej: 21.99" class="w-full p-3 border border-slate-700 rounded-xl text-sm bg-slate-900 font-bold text-amber-400 outline-none" oninput="calcularCostoCOP()">
                                 </div>
                                 <div>
-                                    <label class="text-[11px] font-bold text-slate-400 block mb-1">TRM + 12% buffer</label>
-                                    <input id="trm-buffer" type="number" value="3433" placeholder="Ej: 3433" class="w-full p-3 border border-slate-700 rounded-xl text-sm bg-slate-900 font-bold text-slate-300 outline-none" oninput="calcularCostoCOP()">
+                                    <label class="text-[11px] font-bold text-slate-400 block mb-1">TRM del dólar (COP)</label>
+                                    <input id="trm-base" type="number" step="0.01" value="3507" placeholder="Ej: 3507" class="w-full p-3 border border-slate-700 rounded-xl text-sm bg-slate-900 font-bold text-slate-300 outline-none" oninput="aplicarBufferTRM()">
                                     <p id="trm-label" class="text-[10px] text-slate-500 mt-1 text-center">Cargando TRM...</p>
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="text-[11px] font-bold text-slate-400 block mb-1">Margen de protección (%)</label>
+                                    <input id="trm-pct" type="number" step="0.5" value="12" class="w-full p-3 border border-slate-700 rounded-xl text-sm bg-slate-900 font-bold text-slate-300 outline-none" oninput="aplicarBufferTRM()">
+                                </div>
+                                <div>
+                                    <label class="text-[11px] font-bold text-slate-400 block mb-1">TRM + margen (la que se usa)</label>
+                                    <input id="trm-buffer" type="number" readonly value="3928" class="w-full p-3 border border-amber-700/40 rounded-xl text-sm bg-slate-950 font-bold text-amber-400 outline-none cursor-default">
                                 </div>
                             </div>
                             <p id="calc-result" class="text-[11px] text-emerald-400 text-center hidden">✓ Costo piso calculado y aplicado</p>
@@ -443,23 +453,52 @@
             }
         }
 
-        // ── TRM AUTOMÁTICO ─────────────────────────────────────────────
-        async function fetchTRM() {
-            const trmEl = document.getElementById('trm-buffer');
-            const trmLabel = document.getElementById('trm-label');
-            try {
-                const res = await fetch('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json');
-                const data = await res.json();
-                const usdCop = data.usd?.cop;
-                if (usdCop) {
-                    const buffer = Math.round(usdCop * 1.12);
-                    trmEl.value = buffer;
-                    if (trmLabel) trmLabel.textContent = `TRM hoy: $${Math.round(usdCop).toLocaleString('es-CO')} + 12% = $${buffer.toLocaleString('es-CO')}`;
-                }
-            } catch(e) {
-                if (trmLabel) trmLabel.textContent = 'TRM manual (sin conexión)';
-            }
+        // ── TRM OFICIAL (Superfinanciera) + MARGEN DE PROTECCIÓN ───────
+        const TRM_BASE_FALLBACK = 3507; // solo si no hay conexión
+        function pintarTRMLabel(txt, conRestaurar) {
+            const l = document.getElementById('trm-label'); if (!l) return;
+            l.innerHTML = txt + (conRestaurar ? ' · <a href="#" id="trm-restaurar" class="underline text-amber-400">usar oficial</a>' : '');
+            const r = document.getElementById('trm-restaurar');
+            if (r) r.onclick = (e) => { e.preventDefault(); localStorage.removeItem('trmManual'); fetchTRM(); };
         }
+        // TRM base × (1 + margen%) = TRM que usa la calculadora
+        window.aplicarBufferTRM = function(desdeUsuario) {
+            const base = parseFloat(document.getElementById('trm-base').value) || 0;
+            const pct = parseFloat(document.getElementById('trm-pct').value);
+            const total = Math.round(base * (1 + (isNaN(pct) ? 12 : pct) / 100));
+            document.getElementById('trm-buffer').value = total || '';
+            if (desdeUsuario === true && base > 0) { localStorage.setItem('trmManual', base); pintarTRMLabel('TRM manual guardada', true); }
+            calcularCostoCOP();
+        };
+        async function fetchTRM() {
+            const baseEl = document.getElementById('trm-base');
+            const pctGuardado = parseFloat(localStorage.getItem('trmPct'));
+            if (pctGuardado >= 0) document.getElementById('trm-pct').value = pctGuardado;
+            const manual = parseFloat(localStorage.getItem('trmManual'));
+            if (manual > 0) { baseEl.value = manual; pintarTRMLabel('TRM manual guardada', true); aplicarBufferTRM(); return; }
+            let usdCop = null, fuente = '';
+            try {
+                const r = await fetch('https://www.datos.gov.co/resource/32sa-8pi3.json?$order=vigenciadesde%20DESC&$limit=1');
+                const d = await r.json();
+                if (d[0] && parseFloat(d[0].valor) > 0) {
+                    usdCop = parseFloat(d[0].valor);
+                    fuente = 'TRM oficial ' + new Date(d[0].vigenciadesde).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' });
+                }
+            } catch(e) {}
+            if (!usdCop) {
+                try {
+                    const r = await fetch('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json');
+                    const d = await r.json();
+                    if (d.usd && d.usd.cop) { usdCop = d.usd.cop; fuente = 'Dólar de mercado (no oficial)'; }
+                } catch(e) {}
+            }
+            if (usdCop) { baseEl.value = Math.round(usdCop * 100) / 100; pintarTRMLabel(fuente, false); }
+            else { baseEl.value = TRM_BASE_FALLBACK; pintarTRMLabel('Sin conexión: ajústala a mano', false); }
+            aplicarBufferTRM();
+        }
+        // Editar la TRM o el % a mano los guarda hasta pulsar "usar oficial"
+        document.getElementById('trm-base').addEventListener('change', () => aplicarBufferTRM(true));
+        document.getElementById('trm-pct').addEventListener('change', (e) => { const v = parseFloat(e.target.value); if (v >= 0) localStorage.setItem('trmPct', v); });
         fetchTRM();
 
         // ── CALCULADORA USD → COP ──────────────────────────────────────
@@ -589,11 +628,9 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
         import { getFirestore, collection, addDoc, onSnapshot, doc, updateDoc, deleteDoc, increment, query, orderBy } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
-        import { getAuth, onAuthStateChanged, signInWithPopup, signInWithEmailAndPassword, GoogleAuthProvider, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+        import { getAuth, onAuthStateChanged, signInWithPopup, signInWithRedirect, getRedirectResult, signInWithEmailAndPassword, GoogleAuthProvider, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
         const firebaseConfig = { apiKey: "AIzaSyBCw5JSzi4BZoVv169ufv3dbXJA4muJ_Aw", authDomain: "creashop-manager.firebaseapp.com", projectId: "creashop-manager", storageBucket: "creashop-manager.firebasestorage.app", messagingSenderId: "471916455791", appId: "1:471916455791:web:e21e1d9b53064aa5e56a9a" };
-        const TELEGRAM_BOT_TOKEN = "8705577436:AAH-SWFTQ01cd2L_Ha9sFbCLnmPXgbRPWLk";
-        const TELEGRAM_CHAT_ID = "-5360775607";
 
         // ── CORREOS AUTORIZADOS (agrega aquí cuando necesites más) ──────
         const ALLOWED_EMAILS = ['hccreativo@gmail.com', 'saritabolivarfoto@gmail.com', 'daniela.mariaca@gmail.com'];
@@ -633,8 +670,17 @@
             try {
                 const result = await signInWithPopup(auth, provider);
                 if (!ALLOWED_EMAILS.includes(result.user.email)) { await signOut(auth); showLoginError('⛔ Acceso denegado. Este correo no está autorizado.'); }
-            } catch(e) { showLoginError('Error al iniciar con Google. Intenta de nuevo.'); }
+            } catch(e) {
+                // Popup bloqueado/cerrado (común en iPhone/Safari): usar redirección
+                if (['auth/popup-blocked','auth/popup-closed-by-user','auth/cancelled-popup-request','auth/operation-not-supported-in-this-environment'].includes(e.code)) {
+                    try { await signInWithRedirect(auth, provider); return; } catch(e2) { e = e2; }
+                }
+                showLoginError('Error al iniciar con Google (' + (e.code || 'desconocido') + '). Intenta de nuevo.');
+            }
         });
+        getRedirectResult(auth).then(async (r) => {
+            if (r && !ALLOWED_EMAILS.includes(r.user.email)) { await signOut(auth); showLoginError('⛔ Acceso denegado. Este correo no está autorizado.'); }
+        }).catch((e) => showLoginError('Error al iniciar con Google (' + (e.code || 'desconocido') + ').'));
 
         document.getElementById('btn-email-login').addEventListener('click', async () => {
             loginError.classList.add('hidden');
@@ -846,9 +892,16 @@
 
         } // end initFirestoreListeners
 
+        // El token de Telegram vive en el servidor (api/notify.js, variable de entorno en Vercel)
         async function sendTelegramNotification(data) {
-            const textMsg = `🎉 *NUEVA VENTA REGISTRADA EN CREASHOP* \n\n• *Artículo:* ${data.product}\n• *Precio Cobrado:* $${formatNumberToCOP(data.finalPriceCharged)} COP\n• *Método:* ${data.paymentMethod.toUpperCase()}\n\n👤 *Cliente:* ${data.clientName}\n• *WhatsApp:* https://wa.me/57${data.phone.replace(/\s+/g, "")}`;
-            try { await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, text: textMsg, parse_mode: 'Markdown' }) }); } catch (e) {}
+            try {
+                const idToken = await auth.currentUser.getIdToken();
+                await fetch('/api/notify', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + idToken },
+                    body: JSON.stringify({ product: data.product, finalPriceCharged: data.finalPriceCharged, paymentMethod: data.paymentMethod, clientName: data.clientName, phone: data.phone })
+                });
+            } catch (e) {}
         }
     </script>
     <!-- MODAL REMISIÓN EDITABLE -->
