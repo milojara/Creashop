@@ -318,9 +318,9 @@
             const name = document.getElementById('client-name').value.trim(), phone = document.getElementById('client-phone').value.trim(), email = document.getElementById('client-email').value.trim(), cc = document.getElementById('client-id').value.trim() || 'N/A';
             const pm = document.getElementById('sale-payment-method').value, fp = document.getElementById('sale-price').value;
             const valor = parseInt((fp || '').replace(/\./g, ''));
-            if(!name || !phone || !email || !(valor > 0)) { alert("⚠️ Faltan datos del cliente obligatorios."); return; }
+            if(!name || !phone || !(valor > 0)) { alert("⚠️ Faltan datos del cliente obligatorios."); return; }
             if(phone.replace(/\D/g, '').length < 10) { alert("⚠️ El celular debe tener al menos 10 dígitos."); return; }
-            if(!/^\S+@\S+\.\S+$/.test(email)) { alert("⚠️ El correo no parece válido."); return; }
+            if(email && !/^\S+@\S+\.\S+$/.test(email)) { alert("⚠️ El correo no parece válido."); return; }
 
             const btn = document.getElementById('btn-confirm-sale'); btn.innerText = "Procesando..."; btn.disabled = true;
             const fecha = new Date();
@@ -358,8 +358,10 @@
             btn.innerText = "Confirmar Venta Real"; btn.disabled = false;
 
             sendTelegramNotification(saleLog);
-            const st = document.getElementById('mail-status'); st.textContent = '✉️ Enviando correo…';
-            st.textContent = (await sendEmailReceipt(saleLog, currentReciboUrl)) ? `✉️ Correo enviado a ${email}` : '⚠️ No se pudo enviar el correo: envía el comprobante por WhatsApp.';
+            // Correo automático en pausa hasta confirmar el correo oficial de CreaShop (poner EMAIL_AUTO = true para reactivarlo).
+            const st = document.getElementById('mail-status');
+            if (EMAIL_AUTO && email) { st.textContent = '✉️ Enviando correo…'; st.textContent = (await sendEmailReceipt(saleLog, currentReciboUrl)) ? `✉️ Correo enviado a ${email}` : '⚠️ No se pudo enviar el correo: envía el comprobante por WhatsApp.'; }
+            else st.textContent = '';
         });
 
         document.getElementById('btn-wa-recibo').addEventListener('click', () => {
@@ -371,6 +373,7 @@
             navigator.clipboard.writeText(currentReciboUrl || '').then(() => { e.target.textContent = '✓ Link copiado'; setTimeout(() => e.target.textContent = '🔗 Copiar link del comprobante', 1800); });
         });
 
+        const EMAIL_AUTO = false;
         async function sendEmailReceipt(data, reciboUrl) {
             const templateParams = {
                 clientName: data.clientName, product: data.product, price: formatNumberToCOP(data.finalPriceCharged),
